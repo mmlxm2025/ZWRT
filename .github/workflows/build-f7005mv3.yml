@@ -1,0 +1,86 @@
+name: Build ZTE ZXHN F7005MV3
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    env:
+      SEED: .github/config/f7005mv3.config
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare build host
+        run: |
+          # Reclaim space on this disposable runner for the toolchain and debug kernel.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf automake autopoint bc binutils bison build-essential bzip2 \
+            clang-18 cmake cpio curl device-tree-compiler file flex g++-multilib \
+            gawk gettext git gperf help2man intltool libelf-dev libgmp-dev \
+            libglib2.0-dev libgnutls28-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses-dev libpython3-dev libssl-dev libtool libyaml-dev lld-18 \
+            llvm-18 ninja-build patch pkgconf python3 python3-pyelftools \
+            python3-setuptools re2c rsync swig texinfo unzip wget xxd \
+            xsltproc zlib1g-dev zstd
+
+      - name: Install pinned feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure and verify F7005MV3
+        run: |
+          cp "$SEED" .config
+          make defconfig
+          while IFS= read -r setting; do
+            grep -Fxq -- "$setting" .config || { echo "::error::Missing $setting"; exit 1; }
+          done < <(grep '^CONFIG_' "$SEED")
+
+      - name: Download sources
+        run: make -j8 download
+
+      - name: Compile firmware
+        run: make -j"$(nproc)" world || make -j1 V=s world
+
+      - name: Verify and collect images
+        run: |
+          target=bin/targets/zte/zx279133
+          mkdir firmware
+          for suffix in squashfs-sysupgrade.bin initramfs.itb; do
+            image=( "$target"/*-zte_f7005mv3-"$suffix" )
+            test "${#image[@]}" -eq 1
+            test -s "${image[0]}"
+            cp "${image[0]}" firmware/
+          done
+          manifest=( "$target"/*.manifest )
+          test "${#manifest[@]}" -eq 1
+          test -s "${manifest[0]}"
+          awk '{print $1}' "${manifest[0]}" > "$RUNNER_TEMP/installed-packages"
+          while IFS= read -r package; do
+            grep -Fxq -- "$package" "$RUNNER_TEMP/installed-packages" || {
+              echo "::error::Missing firmware package $package"; exit 1;
+            }
+          done < <(sed -n 's/^CONFIG_PACKAGE_\(.*\)=y$/\1/p' "$SEED")
+          cp "${manifest[0]}" firmware/
+          cp .config firmware/build.config
+          cd firmware
+          sha256sum *.bin *.itb > SHA256SUMS
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZWRT-F7005MV3-${{ github.sha }}
+          path: firmware/
+          if-no-files-found: error
