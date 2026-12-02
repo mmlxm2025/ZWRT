@@ -10,6 +10,8 @@ jobs:
   firmware:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     defaults:
       run:
         shell: bash
@@ -79,8 +81,43 @@ jobs:
           sha256sum *.bin *.itb > SHA256SUMS
 
       - name: Upload firmware
+        id: upload
         uses: actions/upload-artifact@v4
         with:
           name: ZWRT-F7005MV3-${{ github.sha }}
           path: firmware/
           if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: Publish firmware to GitHub Releases
+    needs: firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download firmware
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.firmware.outputs.artifact-id }}
+          path: firmware/
+
+      - name: Verify firmware checksums
+        working-directory: firmware
+        run: sha256sum --check --strict SHA256SUMS
+
+      - name: Publish firmware release
+        shell: bash
+        working-directory: firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="f7005mv3-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}"
+          release_url=$(gh release create "$tag" ./*.bin ./*.itb ./*.manifest ./build.config ./SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "ZWRT F7005MV3 build ${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" \
+            --notes "Firmware for the ZTE ZXHN F7005MV3 built from ${GITHUB_SHA}. See the [workflow run](${run_url}).")
+          printf '[Download F7005MV3 firmware](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
