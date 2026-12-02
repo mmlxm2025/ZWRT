@@ -102,6 +102,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.firmware.outputs.artifact-id }}
           path: firmware/
+          merge-multiple: true
 
       - name: Verify firmware checksums
         working-directory: firmware
