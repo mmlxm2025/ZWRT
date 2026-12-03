@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <syslog.h>
 #include <sys/types.h>
 #include <linux/zte_pon.h>
 
@@ -275,6 +276,7 @@ struct zte_uci_cfg {
 	bool omci_ik_mode_set;
 	char vendor_id[8];
 	char equipment_id[24];
+	char onu_model[8];
 	char hw_ver[16];
 	char sw_ver_a[16];
 	char sw_ver_b[16];
@@ -467,6 +469,8 @@ struct zte_pond_ctx {
 	bool oam_ctc_supported;
 	uint8_t oam_ctc_version;
 	uint8_t oam_olt_mac[6];
+	uint8_t oam_peer_local[16];
+	bool oam_peer_local_valid;
 	uint16_t oam_local_rev;
 	bool oam_churning_valid;
 	uint8_t oam_churning_last_req_idx;
@@ -497,6 +501,9 @@ struct zte_pond_ctx {
 void zte_pond_log_event(struct zte_pond_ctx *ctx, const char *type,
 			const char *fmt, ...)
 	__attribute__((format(printf, 3, 4)));
+void zte_pond_log_event_prio(struct zte_pond_ctx *ctx, int prio,
+			     const char *type, const char *fmt, ...)
+	__attribute__((format(printf, 4, 5)));
 
 /* AES-128, AES-CMAC (RFC 4493) & HMAC-SHA-256 (RFC 2104 / ITU-T G.988 9.13.11) */
 void zte_aes128_encrypt(const uint8_t key[16], const uint8_t in[16],
