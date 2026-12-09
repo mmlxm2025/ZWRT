@@ -75,6 +75,20 @@ function validSn(section_id, value) {
 	return _('Enter a 12-character SN (e.g. STAR147BB740) or 16-character hex SN.');
 }
 
+function validDdmOffset(section_id, value) {
+	if (value === null || value === undefined || value === '')
+		return true;
+	var s = String(value).trim();
+	if (!s)
+		return true;
+	if (!/^[+-]?(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(s))
+		return _('Enter a numeric offset in dB between -20 and +20 (up to 2 decimal places).');
+	var num = Number(s);
+	if (!isFinite(num) || num < -20 || num > 20)
+		return _('Offset must be between -20 and +20 dB.');
+	return true;
+}
+
 function validMac(section_id, value) {
 	if (!value)
 		return true;
@@ -286,7 +300,13 @@ return view.extend({
 		o.value('10gepon_sym', _('10G-EPON Symmetric (10G / 10G)'));
 		o.cfgvalue = function(section_id) {
 			var v = form.ListValue.prototype.cfgvalue.apply(this, arguments);
-			return (v === '10gepon' || v === 'xepon') ? '10gepon_asym' : v;
+			if (v === '10gepon' || v === '10gepon-asym' || v === 'epon-10g' || v === 'xepon')
+				return '10gepon_asym';
+			if (v === '10gepon-sym')
+				return '10gepon_sym';
+			if (v === '1gepon' || v === 'epon-1g')
+				return 'epon';
+			return v;
 		};
 		o.default = 'xgpon';
 		o.rmempty = false;
@@ -306,6 +326,20 @@ return view.extend({
 			_('Optional I2C bus number (e.g. 0 or 1). Leave blank to auto-detect the DT i2c-pon bus.'));
 		o.datatype = 'uinteger';
 		o.placeholder = _('Auto-detect');
+		o.rmempty = true;
+
+		o = s.taboption('general', form.Value, 'ddm_rx_offset', _('RX Optical Power Offset (dB)'),
+			_('Optional DDM display/OMCI compensation offset (-20 to +20 dB) to align raw SFF-8472 A2h readings with OEM or an optical power meter.'));
+		o.placeholder = '0';
+		o.default = '0';
+		o.validate = validDdmOffset;
+		o.rmempty = true;
+
+		o = s.taboption('general', form.Value, 'ddm_tx_offset', _('TX Optical Power Offset (dB)'),
+			_('Optional DDM display/OMCI compensation offset (-20 to +20 dB) to align raw SFF-8472 A2h readings with OEM or an optical power meter.'));
+		o.placeholder = '0';
+		o.default = '0';
+		o.validate = validDdmOffset;
 		o.rmempty = true;
 
 		o = s.taboption('general', form.Value, 'ge_ports', _('Reported UNI GE Ports'),
@@ -441,7 +475,10 @@ return view.extend({
 		o.rmempty = true;
 
 		o = s.taboption('identity', form.Value, 'omcc_version', _('OMCC Protocol Version'),
-			_('OMCI ME 257 OMCC version (blank = Auto: 0xa0 for GPON, 0xb4 for XG-PON/XGS-PON).'));
+			_('OMCI ME 257 OMCC version (GPON/XG-PON/XGS-PON only; unused in EPON. Blank = Auto: 0xa0 for GPON, 0xb4 for XG-PON/XGS-PON).'));
+		o.depends('mode', 'gpon');
+		o.depends('mode', 'xgpon');
+		o.depends('mode', 'xgspon');
 		o.value('', _('Auto (Mode Default)'));
 		o.value('0x86', '0x86 (ITU-T G.984/G.988 Baseline Only)');
 		o.value('0xa0', '0xa0 (ITU-T G.988 Base / GPON)');
@@ -453,6 +490,9 @@ return view.extend({
 
 		o = s.taboption('identity', form.ListValue, 'oam_operator', _('EPON OAM Profile'),
 			_('Extended OAM dialect used when operating in EPON / 10G-EPON mode.'));
+		o.depends('mode', 'epon');
+		o.depends('mode', '10gepon_asym');
+		o.depends('mode', '10gepon_sym');
 		o.value('ctc', _('China Telecom (CTC)'));
 		o.value('cmcc', _('China Mobile (CMCC)'));
 		o.value('cucc', _('China Unicom (CUCC)'));
@@ -460,14 +500,31 @@ return view.extend({
 		o.default = 'ctc';
 		o.rmempty = true;
 
+		o = s.taboption('identity', form.ListValue, 'epon_auth_mode', _('EPON Authentication Mode'),
+			_('Controls CTC Extended OAM 0x05 authentication. Auto sends LOID when set or declines with NAK when empty; MAC-only keeps CTC Churning/VLAN active while skipping LOID auth and 60s silence.'));
+		o.depends('mode', 'epon');
+		o.depends('mode', '10gepon_asym');
+		o.depends('mode', '10gepon_sym');
+		o.value('auto', _('Auto (LOID if configured, else MAC NAK)'));
+		o.value('loid', _('CTC LOID + Password'));
+		o.value('mac', _('MAC-only (skip CTC LOID & 60s silence)'));
+		o.default = 'auto';
+		o.rmempty = true;
+
 		o = s.taboption('identity', form.Value, 'ctc_oui', _('EPON Extended OAM OUI'),
 			_('3-byte Organizationally Unique Identifier in hex (e.g. 111111 for CTC).'));
+		o.depends('mode', 'epon');
+		o.depends('mode', '10gepon_asym');
+		o.depends('mode', '10gepon_sym');
 		o.placeholder = '111111';
 		o.validate = validHex6;
 		o.rmempty = true;
 
 		o = s.taboption('identity', form.Value, 'onu_model', _('EPON Short Model (c7/0001)'),
 			_('Optional 4-byte ONU_Model reported in CTC Extended OAM c7/0001 (e.g. 769E for TEWA-769E). Blank uses the first 4 bytes of Equipment ID; CTC 3.0 always reports full Equipment ID in Extended_Model.'));
+		o.depends('mode', 'epon');
+		o.depends('mode', '10gepon_asym');
+		o.depends('mode', '10gepon_sym');
 		o.datatype = 'maxlength(4)';
 		o.placeholder = '769E';
 		o.rmempty = true;
@@ -475,11 +532,17 @@ return view.extend({
 		/* Tab 4: Security & Channel */
 		o = s.taboption('advanced', form.Flag, 'disable_enhanced_security', _('Disable Enhanced Security (ME 332)'),
 			_('Only enable for legacy OLTs that fail OMCI Enhanced Security Control handshake.'));
+		o.depends('mode', 'gpon');
+		o.depends('mode', 'xgpon');
+		o.depends('mode', 'xgspon');
 		o.default = '0';
 		o.rmempty = true;
 
 		o = s.taboption('advanced', form.ListValue, 'enh_sec_mode', _('Enhanced Security Handshake Mode'),
 			_('Auto negotiates ITU-T G.988 AES-CMAC-128 (16-byte), Huawei MA5800 HMAC-SHA-256, and 17-byte ZTE OLT formats.'));
+		o.depends('mode', 'gpon');
+		o.depends('mode', 'xgpon');
+		o.depends('mode', 'xgspon');
 		o.value('auto', _('Auto (Recommended)'));
 		o.value('itu-hmac-sha256', _('ITU-HMAC-SHA256 (Huawei MA5800 Compatible)'));
 		o.value('itu', _('Standard ITU-T G.988 (16-byte)'));
@@ -489,6 +552,9 @@ return view.extend({
 
 		o = s.taboption('advanced', form.Value, 'enh_sec_psk', _('Enhanced Security PSK'),
 			_('Pre-shared key source: "sn_sn" (default), "zero", or 32-char hex string.'));
+		o.depends('mode', 'gpon');
+		o.depends('mode', 'xgpon');
+		o.depends('mode', 'xgspon');
 		o.password = true;
 		o.placeholder = 'sn_sn';
 		o.validate = validPsk;
@@ -496,6 +562,9 @@ return view.extend({
 
 		o = s.taboption('advanced', form.ListValue, 'omci_tx_mode', _('Kernel OMCI TX Channel'),
 			_('Low-level ZX279133 OMCI transmission path. Keep Dual Auto unless debugging OLT quirks.'));
+		o.depends('mode', 'gpon');
+		o.depends('mode', 'xgpon');
+		o.depends('mode', 'xgspon');
 		o.value('5', _('5 — Dual Auto (Recommended)'));
 		o.value('0', _('0 — Native Hardware FIFO'));
 		o.value('1', _('1 — UGEM DMA Ring'));
@@ -505,6 +574,9 @@ return view.extend({
 
 		o = s.taboption('advanced', form.ListValue, 'omci_ik_mode', _('OMCI Integrity Key (IK) Activation'),
 			_('Timing for enabling AES-CMAC OMCI integrity key after PLOAM Key_Report.'));
+		o.depends('mode', 'gpon');
+		o.depends('mode', 'xgpon');
+		o.depends('mode', 'xgspon');
 		o.value('1', _('1 — Activate After Next TX (Recommended)'));
 		o.value('0', _('0 — Activate Immediately'));
 		o.value('2', _('2 — Delayed Compatibility'));

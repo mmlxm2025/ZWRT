@@ -493,7 +493,19 @@ struct zc_oaf_load_stats {
 	uint32_t custom_lines;
 };
 
+struct zc_oaf_db_info {
+	bool     present;
+	bool     valid;
+	uint32_t ver;
+	uint64_t size;
+	uint32_t app_count;
+	uint32_t domains;
+	uint32_t sigs;
+	int      err_code;
+};
+
 const char *zc_oaf_cat_name(uint8_t cat_id);
+int zc_oaf_inspect_db(const char *db_path, struct zc_oaf_db_info *info_out);
 int zc_oaf_catalog_load_tmpfs(struct zc_oaf_catalog *cat);
 void zc_oaf_catalog_save_tmpfs(const struct zc_oaf_catalog *cat);
 void zc_oaf_catalog_free(struct zc_oaf_catalog *cat);
@@ -595,6 +607,7 @@ void sqm_hist_lock_release(int tok);
 int npu_qos_main(int argc, char **argv);
 int zte_client_limits_main(int argc, char **argv);
 int zx279133_wan_ports_main(int argc, char **argv);
+bool zc_is_usb_wan_ifname(const char *ifname);
 void zc_sqm_append_mac_apps_cat_json(const struct zc_oaf_catalog *app_cat,
 				     const struct sqm_hist_mac *mr,
 				     struct zc_buf *jb);
